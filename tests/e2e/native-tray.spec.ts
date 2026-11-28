@@ -39,6 +39,9 @@ test('native tray menu opens and exposes its expected entries', async () => {
 
   try {
     await expect.poll(() => app.windows().some(page => page.url().includes('index.html'))).toBe(true);
+    if (mode === 'ci') {
+      await expect.poll(() => app.evaluate(() => (global as any).__mainWindowReady__())).toBe(true);
+    }
     const openMenu = async () => {
       if (mode === 'ci') {
         // Xvfb has no system tray host; open the app's actual native menu at a fixed point.

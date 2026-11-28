@@ -195,7 +195,8 @@
       buttons.forEach(button => button.disabled = true);
       status.textContent = 'Saving…';
       try {
-        await api.setTimezone(timezoneSelect.value || null);
+        const timezoneResult = await api.setTimezone(timezoneSelect.value || null);
+        if (!timezoneResult.ok) throw new Error(timezoneResult.error || 'Could not save the time zone.');
         const result = await api.saveAppPreferences({
           confirmQuit: confirmQuit.checked,
           countdownFormat: countdownFormat.value,

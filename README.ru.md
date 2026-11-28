@@ -55,6 +55,26 @@ npm run test:e2e
 
 Набор E2E-тестов запускает Electron-приложение и может требовать графический дисплей. В CI тесты запускаются на виртуальном дисплее.
 
+Обычная E2E-задача CI запускает `tests/e2e/native-tray.spec.ts` под Xvfb и проверяет пункты нативного меню. Отдельная задача `native-tray` собирает `tests/native-tray/Dockerfile`, запускает панель Xfce в Xvfb и проверяет значок и меню реальными щелчками мыши через X11. Локально её можно запустить через Docker:
+
+```sh
+docker build -f tests/native-tray/Dockerfile -t alarm-native-tray-test .
+docker run --rm --shm-size=2g alarm-native-tray-test
+```
+
+Для проверки физических щелчков в другом сеансе Linux задайте координаты значка и пунктов меню:
+
+```sh
+export E2E_NATIVE_TRAY=1
+export TRAY_ICON_X=... TRAY_ICON_Y=...
+export TRAY_MENU_NEW_ALARM_X=... TRAY_MENU_NEW_ALARM_Y=...
+export TRAY_MENU_MAIN_X=... TRAY_MENU_MAIN_Y=...
+export TRAY_MENU_COUNTDOWN_X=... TRAY_MENU_COUNTDOWN_Y=...
+npm run test:e2e -- --grep 'native tray menu opens'
+```
+
+В этом режиме тест использует реальные щелчки мышью через X11, чтобы открыть меню трея и выбрать его пункты.
+
 ## Хранение настроек
 
 В ресурсы релизных сборок при упаковке добавляется маркер `portable-mode`. Если каталог с маркером доступен для записи, настройки хранятся рядом с ним в файле `settings.json`. Если каталог доступен только для чтения, приложение использует пользовательский каталог `userData` Electron. При запуске из исходного кода по умолчанию используется `userData`. Маркер создаётся при упаковке и не хранится в Git. Настройки из прежних расположений в каталоге приложения переносятся при первом запуске.

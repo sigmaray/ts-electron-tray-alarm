@@ -5,7 +5,7 @@ import { hasDuplicateAlarm, isAlarmDateInFuture, requiresFutureAlarmDate, resche
 export interface IpcDependencies {
   getAlarms(): Alarm[];
   setAlarms(alarms: Alarm[]): void;
-  saveSettings(): void;
+  saveSettings(): boolean;
   updateTrayIcon(): void;
   sendAlarmsToRenderer(): void;
   minimizeWindow(): void;
@@ -28,6 +28,7 @@ export interface IpcDependencies {
   getEffectiveTimezone(): string;
   getTimezonePref(): string | null;
   setTimezonePref(timezone: string | null): void;
+  getSettingsLoadWarning(): string | null;
 }
 
 export function registerIpcHandlers(deps: IpcDependencies, handlers: IpcMain = ipcMain): void {
@@ -43,7 +44,10 @@ export function registerIpcHandlers(deps: IpcDependencies, handlers: IpcMain = i
       return { ok: false, error: 'An alarm already exists at that time and date.' };
     }
     deps.setAlarms([...current, scheduleAlarm(alarm, deps.getEffectiveTimezone())]);
-    deps.saveSettings();
+    if (!deps.saveSettings()) {
+      deps.setAlarms(current);
+      return { ok: false, error: 'Could not save settings to disk. The alarm was not added.' };
+    }
     deps.updateTrayIcon();
     deps.sendAlarmsToRenderer();
     return { ok: true };
@@ -62,7 +66,10 @@ export function registerIpcHandlers(deps: IpcDependencies, handlers: IpcMain = i
     const updated = [...current];
     updated[index] = scheduleAlarm(alarm, deps.getEffectiveTimezone());
     deps.setAlarms(updated);
-    deps.saveSettings();
+    if (!deps.saveSettings()) {
+      deps.setAlarms(current);
+      return { ok: false, error: 'Could not save settings to disk. The alarm was not changed.' };
+    }
     deps.updateTrayIcon();
     deps.sendAlarmsToRenderer();
     return { ok: true };
@@ -72,7 +79,10 @@ export function registerIpcHandlers(deps: IpcDependencies, handlers: IpcMain = i
     const current = deps.getAlarms();
     if (!current.some(alarm => alarm.id === alarmId)) return { ok: false, error: 'Alarm no longer exists.' };
     deps.setAlarms(current.filter(alarm => alarm.id !== alarmId));
-    deps.saveSettings();
+    if (!deps.saveSettings()) {
+      deps.setAlarms(current);
+      return { ok: false, error: 'Could not save settings to disk. The alarm was not deleted.' };
+    }
     deps.updateTrayIcon();
     deps.sendAlarmsToRenderer();
     return { ok: true };
@@ -83,6 +93,7 @@ export function registerIpcHandlers(deps: IpcDependencies, handlers: IpcMain = i
   handlers.on('close-app', () => deps.requestQuit());
   handlers.on('settings-window-open', () => deps.openSettingsWindow());
   handlers.handle('get-app-preferences', () => deps.getAppPreferences());
+  handlers.handle('get-settings-load-warning', () => deps.getSettingsLoadWarning());
   handlers.handle('save-app-preferences', (_event, value: unknown) => deps.saveAppPreferences(value));
   handlers.on('alarm-dismiss', () => { deps.stopBlinking(); deps.notifyAlarmDismissed(); });
   handlers.handle('alarm-postpone', (_event, alarmId: string, delaySeconds: number) => deps.postponeAlarm(alarmId, delaySeconds));
@@ -128,12 +139,18 @@ export function registerIpcHandlers(deps: IpcDependencies, handlers: IpcMain = i
     if (timezone !== null && typeof timezone !== 'string') throw new TypeError('Time zone must be a string or null');
     const normalized = normalizeTimeZone(timezone);
     if (timezone !== null && timezone.trim() !== '' && normalized === null) throw new RangeError('Unknown time zone');
+    const previousTimezone = deps.getTimezonePref();
+    const previousAlarms = deps.getAlarms();
     deps.setTimezonePref(normalized);
-    deps.setAlarms(rescheduleAlarmsForTimezone(deps.getAlarms(), deps.getEffectiveTimezone()));
-    deps.saveSettings();
+    deps.setAlarms(rescheduleAlarmsForTimezone(previousAlarms, deps.getEffectiveTimezone()));
+    if (!deps.saveSettings()) {
+      deps.setTimezonePref(previousTimezone);
+      deps.setAlarms(previousAlarms);
+      return { ok: false, error: 'Could not save settings to disk. The time zone was not changed.' };
+    }
     deps.updateTrayIcon();
     deps.sendAlarmsToRenderer();
     deps.notifyTimezoneUpdated();
-    return { effective: deps.getEffectiveTimezone(), isSystem: deps.getTimezonePref() === null };
+    return { ok: true, effective: deps.getEffectiveTimezone(), isSystem: deps.getTimezonePref() === null };
   });
 }

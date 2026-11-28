@@ -72,6 +72,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
     sectionBackgroundColor: string;
   }) =>
     ipcRenderer.invoke('save-app-preferences', preferences) as Promise<{ ok: boolean; error?: string }>,
+  getSettingsLoadWarning: () => ipcRenderer.invoke('get-settings-load-warning') as Promise<string | null>,
   // Alarm commands
   addAlarm: (alarm: Alarm) => ipcRenderer.invoke('alarm-add', alarm) as Promise<AlarmOperationResult>,
   updateAlarm: (alarm: Alarm) => ipcRenderer.invoke('alarm-update', alarm) as Promise<AlarmOperationResult>,
@@ -134,7 +135,9 @@ contextBridge.exposeInMainWorld('electronAPI', {
   // Time zone
   getTimezones: () => ipcRenderer.invoke('get-timezones') as Promise<string[]>,
   getCurrentTimezone: () => ipcRenderer.invoke('get-current-timezone') as Promise<{ effective: string; isSystem: boolean }>,
-  setTimezone: (tz: string | null) => ipcRenderer.invoke('set-timezone', tz) as Promise<{ effective: string; isSystem: boolean }>,
+  setTimezone: (tz: string | null) => ipcRenderer.invoke('set-timezone', tz) as Promise<{
+    ok: boolean; error?: string; effective?: string; isSystem?: boolean;
+  }>,
   onTimezoneUpdated: (callback: (info: { effective: string; isSystem: boolean }) => void) => {
     ipcRenderer.on('timezone-updated', (_event, info) => callback(info));
   },

@@ -38,6 +38,7 @@ interface ElectronAPI {
   onCountdownWindowState: (callback: (visible: boolean) => void) => void;
   onCountdownUpdate: (callback: (text: string) => void) => void;
   getTimezones: () => Promise<string[]>;
+  getSettingsLoadWarning: () => Promise<string | null>;
   getCurrentTimezone: () => Promise<{ effective: string; isSystem: boolean }>;
   onTimezoneUpdated: (callback: (info: { effective: string; isSystem: boolean }) => void) => void;
   getAppPreferences: () => Promise<{
@@ -615,6 +616,13 @@ document.addEventListener('DOMContentLoaded', () => {
   };
   electronAPI?.onAppColorsUpdated(applyColors);
   void electronAPI?.getAppPreferences().then(applyColors);
+  void electronAPI?.getSettingsLoadWarning().then(warning => {
+    const banner = document.getElementById('settingsRecoveryWarning');
+    if (banner && warning) {
+      banner.textContent = warning;
+      banner.hidden = false;
+    }
+  }).catch(error => console.error('Could not retrieve settings recovery status:', error));
   const optionsOverlay = document.getElementById('alarmOptionsOverlay');
   document.getElementById('addAlarmBtn')?.addEventListener('click', () => {
     clearPendingNewAlarm();

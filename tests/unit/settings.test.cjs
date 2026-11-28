@@ -179,3 +179,89 @@ test('portable mode also recognizes a marker in the app directory', (t) => {
   store.load();
   assert.equal(fs.existsSync(path.join(appPath, 'settings.json')), true);
 });
+
+test('settings saves replace the file atomically without leaving temporary files', (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'tray-alarm-atomic-settings-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const settingsPath = path.join(root, 'settings.json');
+  const store = createSettingsStore({
+    isPackaged: false,
+    appPath: path.join(root, 'app'),
+    resourcesPath: path.join(root, 'resources'),
+    userDataPath: path.join(root, 'user-data'),
+    overridePath: settingsPath,
+  });
+
+  store.save({ alarms: [], countdownWindowVisible: true, confirmQuit: true });
+  store.save({ alarms: [], countdownWindowVisible: false, confirmQuit: false });
+
+  assert.deepEqual(JSON.parse(fs.readFileSync(settingsPath, 'utf8')), {
+    alarms: [], countdownWindowVisible: false, confirmQuit: false,
+  });
+  assert.deepEqual(fs.readdirSync(root), ['settings.json']);
+});
+
+test('settings save throws when the destination cannot be written', (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'tray-alarm-failed-settings-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const blockingFile = path.join(root, 'not-a-directory');
+  fs.writeFileSync(blockingFile, 'keep');
+  const store = createSettingsStore({
+    isPackaged: false,
+    appPath: path.join(root, 'app'),
+    resourcesPath: path.join(root, 'resources'),
+    userDataPath: path.join(root, 'user-data'),
+    overridePath: path.join(blockingFile, 'settings.json'),
+  });
+
+  assert.throws(() => store.save({ alarms: [], countdownWindowVisible: true }));
+  assert.equal(fs.readFileSync(blockingFile, 'utf8'), 'keep');
+  assert.deepEqual(fs.readdirSync(root), ['not-a-directory']);
+});
+
+test('unreadable settings are backed up before defaults can replace them', (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'tray-alarm-corrupt-settings-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const settingsPath = path.join(root, 'settings.json');
+  const corruptContents = '{ "alarms": [';
+  fs.writeFileSync(settingsPath, corruptContents);
+  const store = createSettingsStore({
+    isPackaged: false,
+    appPath: path.join(root, 'app'),
+    resourcesPath: path.join(root, 'resources'),
+    userDataPath: path.join(root, 'user-data'),
+    overridePath: settingsPath,
+  });
+
+  assert.deepEqual(store.load(), { alarms: [], countdownWindowVisible: true });
+  assert.match(store.getLoadWarning(), /backup was saved/);
+  const backupPath = fs.readdirSync(root).find(name => name.startsWith('settings.json.corrupt-'));
+  assert.ok(backupPath);
+  assert.equal(fs.readFileSync(path.join(root, backupPath), 'utf8'), corruptContents);
+
+  store.save({ alarms: [], countdownWindowVisible: false });
+  assert.deepEqual(JSON.parse(fs.readFileSync(settingsPath, 'utf8')), {
+    alarms: [], countdownWindowVisible: false,
+  });
+  assert.equal(fs.readFileSync(path.join(root, backupPath), 'utf8'), corruptContents);
+});
+
+test('settings preserve an unreadable source when a recovery backup cannot be created', (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'tray-alarm-unrecoverable-settings-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const settingsPath = path.join(root, 'settings.json');
+  fs.mkdirSync(settingsPath);
+  const store = createSettingsStore({
+    isPackaged: false,
+    appPath: path.join(root, 'app'),
+    resourcesPath: path.join(root, 'resources'),
+    userDataPath: path.join(root, 'user-data'),
+    overridePath: settingsPath,
+  });
+
+  assert.deepEqual(store.load(), { alarms: [], countdownWindowVisible: true });
+  assert.match(store.getLoadWarning(), /original file will be preserved/);
+  assert.throws(() => store.save({ alarms: [], countdownWindowVisible: false }), /original was preserved/);
+  assert.equal(fs.statSync(settingsPath).isDirectory(), true);
+  assert.deepEqual(fs.readdirSync(root), ['settings.json']);
+});

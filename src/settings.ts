@@ -219,6 +219,8 @@ function isDisplayBounds(value: unknown): value is { x: number; y: number; width
 /** Resolve storage, migrate the former app-directory file, and fall back from read-only portable installs. */
 export function createSettingsStore(paths: SettingsPaths) {
   let fallbackPath: string | null = null;
+  let loadWarning: string | null = null;
+  let unrecoveredCorruptFile: string | null = null;
   const userDataFile = path.join(paths.userDataPath, 'settings.json');
   const getPath = (): string => {
     if (paths.overridePath) return paths.overridePath;
@@ -255,33 +257,73 @@ export function createSettingsStore(paths: SettingsPaths) {
       }
     }
   };
+  const backupCorruptFile = (source: string): string => {
+    const backupPath = `${source}.corrupt-${Date.now()}-${randomUUID()}`;
+    fs.copyFileSync(source, backupPath, fs.constants.COPYFILE_EXCL);
+    return backupPath;
+  };
   return {
     getPath,
+    getLoadWarning(): string | null { return loadWarning; },
     load(): AppSettings {
       let target = getPath();
       migrateLegacy(target);
       console.info(`[settings] Loading ${target} (exists: ${fs.existsSync(target)})`);
-      try {
-        if (!fs.existsSync(target)) {
-          const defaults = defaultSettings();
-          console.info(`[settings] No settings file found; creating defaults at ${target}`);
+      if (!fs.existsSync(target)) {
+        const defaults = defaultSettings();
+        try {
           this.save(defaults);
-          return defaults;
+        } catch (error) {
+          loadWarning = 'Settings could not be initialized on disk. Changes may not persist until storage is writable.';
+          console.error(`[settings] Could not initialize ${target}`, error);
         }
+        return defaults;
+      }
+      try {
         const parsed = parseSettings(JSON.parse(fs.readFileSync(target, 'utf8')));
         console.info(`[settings] Loaded ${target}`);
         return parsed;
       } catch (error) {
         console.error(`[settings] Could not load ${target}`, error);
+        unrecoveredCorruptFile = target;
+        try {
+          const backupPath = backupCorruptFile(target);
+          unrecoveredCorruptFile = null;
+          loadWarning = `Settings could not be read. A backup was saved as ${path.basename(backupPath)}; default settings were loaded.`;
+        } catch (backupError) {
+          loadWarning = 'Settings could not be read or backed up. The original file will be preserved until a backup can be created.';
+          console.error(`[settings] Could not back up ${target}`, backupError);
+        }
         return defaultSettings();
       }
     },
     save(settings: AppSettings): void {
       let target = getPath();
       migrateLegacy(target);
+      if (unrecoveredCorruptFile) {
+        try {
+          const backupPath = backupCorruptFile(unrecoveredCorruptFile);
+          loadWarning = `Settings could not be read. A backup was saved as ${path.basename(backupPath)}; default settings were loaded.`;
+          unrecoveredCorruptFile = null;
+        } catch (error) {
+          console.error(`[settings] Could not back up ${unrecoveredCorruptFile}`, error);
+          throw new Error('Could not back up the unreadable settings file; the original was preserved.');
+        }
+      }
+      const contents = JSON.stringify(settings, null, 2);
+      const writeAtomically = (destination: string): void => {
+        const temporary = `${destination}.${process.pid}.${randomUUID()}.tmp`;
+        try {
+          fs.mkdirSync(path.dirname(destination), { recursive: true });
+          fs.writeFileSync(temporary, contents, { encoding: 'utf8', flag: 'wx' });
+          fs.renameSync(temporary, destination);
+        } catch (error) {
+          try { fs.unlinkSync(temporary); } catch { /* The temporary file may not have been created. */ }
+          throw error;
+        }
+      };
       try {
-        fs.mkdirSync(path.dirname(target), { recursive: true });
-        fs.writeFileSync(target, JSON.stringify(settings, null, 2), 'utf8');
+        writeAtomically(target);
         console.info(`[settings] Saved ${target}`);
       } catch (error) {
         const portable = !paths.overridePath && target !== userDataFile
@@ -292,16 +334,16 @@ export function createSettingsStore(paths: SettingsPaths) {
           fallbackPath = userDataFile;
           target = userDataFile;
           try {
-            fs.mkdirSync(path.dirname(target), { recursive: true });
-            fs.writeFileSync(target, JSON.stringify(settings, null, 2), 'utf8');
+            writeAtomically(target);
             console.info(`[settings] Saved ${target}`);
             return;
           } catch (fallbackError) {
             console.error(`[settings] Could not save ${target}`, fallbackError);
-            return;
+            throw fallbackError;
           }
         }
         console.error(`[settings] Could not save ${target}`, error);
+        throw error;
       }
     },
   };

@@ -8,6 +8,7 @@ import {
 } from './settings';
 import { registerIpcHandlers } from './ipc-handlers';
 import { scheduleAlarm } from './alarm-scheduling';
+import { centeredWindowBounds } from './window-bounds';
 import { localDateTimeInTimezone, nextAlarmTimestamp, zonedDateTimeToTimestamp } from './time.js';
 
 // Extend the Electron app type with the isQuitting flag
@@ -20,6 +21,7 @@ declare global {
 }
 
 let mainWindow: BrowserWindow | null = null;
+let mainWindowReadyToShow = false;
 let settingsWindow: BrowserWindow | null = null;
 let countdownWindow: BrowserWindow | null = null;
 let alarmDialogWindow: BrowserWindow | null = null;
@@ -41,6 +43,7 @@ const ALLOW_ONLY_ONE_INSTANCE = process.env.ALLOW_ONLY_ONE_INSTANCE !== 'false';
 
 // Expose the tray for tests in development mode
 if (process.env.NODE_ENV === 'test' || process.env.ELECTRON_DISABLE_SANDBOX) {
+  (global as any).__mainWindowReady__ = () => mainWindowReadyToShow;
   (global as any).__tray__ = () => tray;
   (global as any).__trayMenu__ = () => trayContextMenu;
   (global as any).__trayState__ = () => ({
@@ -92,18 +95,25 @@ let mainWindowBackgroundColorPref = DEFAULT_MAIN_WINDOW_BACKGROUND_COLOR;
 let sectionHeaderBackgroundColorPref = DEFAULT_SECTION_HEADER_BACKGROUND_COLOR;
 let sectionBackgroundColorPref = DEFAULT_SECTION_BACKGROUND_COLOR;
 
-function saveSettings(): void {
-  settingsStore?.save({
-    alarms, countdownWindowVisible: countdownWindowVisiblePref, countdownWindowPosition,
-    timezone: timezonePref, confirmQuit: confirmQuitPref, countdownFormat: countdownFormatPref,
-    countdownMenuButtonVisible: countdownMenuButtonVisiblePref,
-    countdownFontSize: countdownFontSizePref,
-    trayIconColor: trayIconColorPref,
-    countdownBackgroundColor: countdownBackgroundColorPref,
-    mainWindowBackgroundColor: mainWindowBackgroundColorPref,
-    sectionHeaderBackgroundColor: sectionHeaderBackgroundColorPref,
-    sectionBackgroundColor: sectionBackgroundColorPref,
-  });
+function saveSettings(): boolean {
+  if (!settingsStore) return false;
+  try {
+    settingsStore.save({
+      alarms, countdownWindowVisible: countdownWindowVisiblePref, countdownWindowPosition,
+      timezone: timezonePref, confirmQuit: confirmQuitPref, countdownFormat: countdownFormatPref,
+      countdownMenuButtonVisible: countdownMenuButtonVisiblePref,
+      countdownFontSize: countdownFontSizePref,
+      trayIconColor: trayIconColorPref,
+      countdownBackgroundColor: countdownBackgroundColorPref,
+      mainWindowBackgroundColor: mainWindowBackgroundColorPref,
+      sectionHeaderBackgroundColor: sectionHeaderBackgroundColorPref,
+      sectionBackgroundColor: sectionBackgroundColorPref,
+    });
+    return true;
+  } catch (error) {
+    console.error('[settings] Could not persist application settings', error);
+    return false;
+  }
 }
 
 async function requestQuit(): Promise<void> {
@@ -932,23 +942,14 @@ function createAppIcon(): Electron.NativeImage {
 
 function createWindow(): void {
   const appIcon = createAppIcon();
+  mainWindowReadyToShow = false;
   
   // Get the primary display
   const primaryDisplay = screen.getPrimaryDisplay();
-  const { width, height } = primaryDisplay.workAreaSize;
-  const { x, y } = primaryDisplay.workArea;
-  
-  // Calculate the position that centers the window on the primary display
-  const windowWidth = 800;
-  const windowHeight = 900;
-  const windowX = x + Math.floor((width - windowWidth) / 2);
-  const windowY = y + Math.floor((height - windowHeight) / 2);
+  const windowBounds = centeredWindowBounds(primaryDisplay.workArea, { width: 800, height: 900 });
   
   mainWindow = new BrowserWindow({
-    width: windowWidth,
-    height: windowHeight,
-    x: windowX,
-    y: windowY,
+    ...windowBounds,
     icon: appIcon,
     webPreferences: {
       nodeIntegration: false,
@@ -962,6 +963,7 @@ function createWindow(): void {
 
   // Hide the window after it loads
   mainWindow.once('ready-to-show', () => {
+    mainWindowReadyToShow = true;
     if (mainWindow) {
       mainWindow.hide();
     }
@@ -1153,6 +1155,11 @@ function initializeApp(): void {
         || (candidate.sectionBackgroundColor !== undefined && !normalizeHexColor(candidate.sectionBackgroundColor))) {
         return { ok: false, error: 'Invalid settings.' };
       }
+      const previous = {
+        confirmQuitPref, countdownFormatPref, countdownMenuButtonVisiblePref, countdownFontSizePref,
+        trayIconColorPref, countdownBackgroundColorPref, mainWindowBackgroundColorPref,
+        sectionHeaderBackgroundColorPref, sectionBackgroundColorPref,
+      };
       confirmQuitPref = candidate.confirmQuit;
       countdownFormatPref = candidate.countdownFormat;
       countdownMenuButtonVisiblePref = candidate.countdownMenuButtonVisible;
@@ -1162,7 +1169,14 @@ function initializeApp(): void {
       mainWindowBackgroundColorPref = normalizeHexColor(candidate.mainWindowBackgroundColor) ?? mainWindowBackgroundColorPref;
       sectionHeaderBackgroundColorPref = normalizeHexColor(candidate.sectionHeaderBackgroundColor) ?? sectionHeaderBackgroundColorPref;
       sectionBackgroundColorPref = normalizeHexColor(candidate.sectionBackgroundColor) ?? sectionBackgroundColorPref;
-      saveSettings();
+      if (!saveSettings()) {
+        ({
+          confirmQuitPref, countdownFormatPref, countdownMenuButtonVisiblePref, countdownFontSizePref,
+          trayIconColorPref, countdownBackgroundColorPref, mainWindowBackgroundColorPref,
+          sectionHeaderBackgroundColorPref, sectionBackgroundColorPref,
+        } = previous);
+        return { ok: false, error: 'Could not save settings to disk. Your previous settings were kept.' };
+      }
       updateTrayIcon();
       updateCountdownWindow();
       if (mainWindow && !mainWindow.isDestroyed()) {
@@ -1191,11 +1205,18 @@ function initializeApp(): void {
       if (!alarm) return { ok: false, error: 'Alarm no longer exists.' };
       const scheduledAt = Date.now() + delaySeconds * 1000;
       const local = localDateTimeInTimezone(getEffectiveTimezone(), scheduledAt);
-      alarm.enabled = true;
-      alarm.completed = undefined;
-      alarm.scheduledAt = scheduledAt;
-      alarm.scheduledDate = `${local.year}-${String(local.month).padStart(2, '0')}-${String(local.day).padStart(2, '0')}`;
-      saveAlarms();
+      const previousAlarms = alarms;
+      alarms = alarms.map(item => item.id === alarmId ? {
+        ...item,
+        enabled: true,
+        completed: undefined,
+        scheduledAt,
+        scheduledDate: `${local.year}-${String(local.month).padStart(2, '0')}-${String(local.day).padStart(2, '0')}`,
+      } : item);
+      if (!saveSettings()) {
+        alarms = previousAlarms;
+        return { ok: false, error: 'Could not save settings to disk. The alarm was not postponed.' };
+      }
       stopBlinking();
       if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('alarm-dismiss-from-main');
       sendAlarmsToRenderer();
@@ -1212,6 +1233,7 @@ function initializeApp(): void {
     getEffectiveTimezone,
     getTimezonePref: () => timezonePref,
     setTimezonePref: value => { timezonePref = value; },
+    getSettingsLoadWarning: () => settingsStore?.getLoadWarning() ?? null,
   });
 
   app.on('activate', () => {
