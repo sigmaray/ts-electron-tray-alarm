@@ -3,5 +3,6 @@ dist
 playwright-report
 test-results
 settings.json
+portable-mode
 release
 aiignore/

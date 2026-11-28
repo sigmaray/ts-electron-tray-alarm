@@ -24,7 +24,7 @@ Open the [latest release](https://github.com/sigmaray/ts-electron-tray-alarm/rel
 - **macOS:** Extract the ZIP and open `Tray Alarm.app`. If macOS blocks the app because it was downloaded from the internet, open **System Settings → Privacy & Security** and choose **Open Anyway** for Tray Alarm.
 - **Linux:** Extract the ZIP and launch the `Tray Alarm` application from the extracted folder. If it does not start, open a terminal in that folder, make the executable runnable (`chmod +x "Tray Alarm"`), then run `./Tray Alarm`.
 
-The app can store its portable settings beside its extracted files, so keep the extracted folder in a location where you can write files. See [Settings storage](#settings-storage) for details.
+Release archives include a `portable-mode` marker and store settings beside the extracted files when that folder is writable. Keep the extracted folder in a location where you can write files. See [Settings storage](#settings-storage) for details.
 
 ## Run the app
 
@@ -77,6 +77,6 @@ This desktop mode uses real X11 mouse input to open the tray menu and select its
 
 ## Settings storage
 
-Packaged builds include a `portable-mode` marker. When the directory containing that marker is writable, settings are stored beside it in `settings.json`. Remove the marker from the packaged resources to use Electron's per-user `userData` directory. If the portable directory is read-only, the app falls back to `userData`. Settings from older app-directory locations are migrated on first launch.
+Release builds include a `portable-mode` marker in their resources. When the directory containing that marker is writable, settings are stored beside it in `settings.json`. If the portable directory is read-only, the app falls back to Electron's per-user `userData` directory. Running from source uses `userData` by default. The marker is generated as part of packaging and is intentionally not tracked in Git. Settings from older app-directory locations are migrated on first launch.
 
 For E2E runs, set `ALARM_SETTINGS_PATH` to use an isolated settings file.
