@@ -60,6 +60,7 @@
       </div>
     </section>
 
+
     <section class="card shadow-sm mb-3">
       <div class="card-header fw-semibold">Colors</div>
       <div class="card-body">
@@ -106,6 +107,11 @@
         <button id="resetColors" class="btn btn-link px-0 pb-0">Reset colors to defaults</button>
       </div>
     </section>
+
+    <div class="mb-3">
+      <button id="resetAllSettings" class="btn btn-outline-danger">Reset all settings to defaults</button>
+      <p class="form-text mb-0">Reset values in this window. Click Apply or Save to keep the defaults.</p>
+    </div>
 
     <p id="settingsStatus" class="small text-body-secondary" role="status" aria-live="polite"></p>
     <div class="d-flex justify-content-end gap-2">
@@ -226,6 +232,20 @@
         pair.hex.value = defaults[index];
         pair.hex.setCustomValidity('');
       });
+    });
+    document.getElementById('resetAllSettings').addEventListener('click', () => {
+      timezoneSelect.value = '';
+      confirmQuit.checked = true;
+      countdownFormat.value = 'compact';
+      countdownFontSize.value = '15';
+      countdownMenuButtonVisible.checked = true;
+      const defaults = ['#5b7fa6', '#5b7fa6', '#f8f9fa', '#0d6efd', '#ffffff'];
+      colorPairs.forEach((pair, index) => {
+        pair.picker.value = defaults[index];
+        pair.hex.value = defaults[index];
+        pair.hex.setCustomValidity('');
+      });
+      status.textContent = 'Settings reset to defaults. Click Apply or Save to keep the defaults.';
     });
     initializeSettings();
   </script>

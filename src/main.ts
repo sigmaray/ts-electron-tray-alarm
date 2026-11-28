@@ -253,7 +253,7 @@ function createTextIcon(text: string, isBlinking: boolean = false): Electron.Nat
   
   // Choose a font size based on the text length
   const maxWidth = size - 4; // Leave 2px of padding on each side
-  let fontSize = 14; // Initial font size
+  let fontSize = 14;
   let textWidth = 0;
   
   // Reduce the font size until the text fits

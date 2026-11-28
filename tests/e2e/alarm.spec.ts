@@ -508,6 +508,25 @@ test.describe('Alarm application', () => {
     await expect(reopenedSettings.locator('#countdownFormat')).toHaveValue('seconds');
     await expect(reopenedSettings.locator('#countdownFontSize')).toHaveValue('20');
     await expect(reopenedSettings.locator('#countdownMenuButtonVisible')).not.toBeChecked();
+    await reopenedSettings.locator('#resetAllSettings').click();
+    await expect(reopenedSettings.locator('#settingsTimezone')).toHaveValue('');
+    await expect(reopenedSettings.locator('#confirmQuit')).toBeChecked();
+    await expect(reopenedSettings.locator('#countdownFormat')).toHaveValue('compact');
+    await expect(reopenedSettings.locator('#countdownFontSize')).toHaveValue('15');
+    await expect(reopenedSettings.locator('#countdownMenuButtonVisible')).toBeChecked();
+    await expect(reopenedSettings.locator('#trayIconColorHex')).toHaveValue('#5b7fa6');
+    await expect(reopenedSettings.locator('#countdownBackgroundColorHex')).toHaveValue('#5b7fa6');
+    await expect(reopenedSettings.locator('#mainWindowBackgroundColorHex')).toHaveValue('#f8f9fa');
+    await expect(reopenedSettings.locator('#sectionHeaderBackgroundColorHex')).toHaveValue('#0d6efd');
+    await expect(reopenedSettings.locator('#sectionBackgroundColorHex')).toHaveValue('#ffffff');
+    expect(JSON.parse(fs.readFileSync(settingsPath, 'utf8')).countdownFormat).toBe('seconds');
+    await reopenedSettings.locator('#settingsApply').click();
+    await expect(reopenedSettings.locator('#settingsStatus')).toHaveText('Settings applied.');
+    expect(JSON.parse(fs.readFileSync(settingsPath, 'utf8'))).toMatchObject({
+      timezone: null, confirmQuit: true, countdownFormat: 'compact', countdownFontSize: 15,
+      countdownMenuButtonVisible: true, trayIconColor: '#5b7fa6', countdownBackgroundColor: '#5b7fa6',
+      mainWindowBackgroundColor: '#f8f9fa', sectionHeaderBackgroundColor: '#0d6efd', sectionBackgroundColor: '#ffffff',
+    });
     await reopenedSettings.locator('#settingsCancel').click();
     await expect.poll(() => reopenedSettings.isClosed()).toBe(true);
   });
